@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Crypto Terminal</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+  <body>
+    <header id="topbar">
+      <div class="brand"><span class="logo">◆</span> CRYPTO<span class="amber">TERM</span></div>
+      <div class="cmd-wrap">
+        <span class="cmd-prompt">&gt;</span>
+        <input id="cmd" spellcheck="false" autocomplete="off"
+          placeholder="BTC GP · ETH BOOK · SOL 5M · ADD PEPE · HELP   ( / to focus )" />
+        <div id="cmd-suggest" class="hidden"></div>
+        <div id="cmd-msg"></div>
+      </div>
+      <div id="status">
+        <div class="ex-status" id="st-coinbase" title="Coinbase Advanced Trade WebSocket">
+          <span class="dot"></span><span class="ex-name">CB</span><span class="lat">--</span>
+        </div>
+        <div class="ex-status" id="st-kraken" title="Kraken WebSocket v2">
+          <span class="dot"></span><span class="ex-name">KR</span><span class="lat">--</span>
+        </div>
+      </div>
+      <div id="clock">--:--:--.---<span class="utc">UTC</span></div>
+    </header>
+
+    <div id="tape"><div id="tape-track"></div></div>
+
+    <main id="grid">
+      <section class="panel" id="p-watch">
+        <div class="ph">
+          <span class="pt">WATCHLIST</span>
+          <span class="ph-right"><button id="wl-edit" class="btn">EDIT</button></span>
+        </div>
+        <div class="wl-head">
+          <span>PAIR</span><span class="r">LAST</span><span class="r">24H%</span><span class="r">VOL $</span><span class="r">24H</span>
+        </div>
+        <div id="wl"></div>
+        <form id="wl-add" class="hidden">
+          <input id="wl-add-input" placeholder="add symbol, e.g. PEPE" spellcheck="false" autocomplete="off" />
+          <button class="btn" type="submit">ADD</button>
+        </form>
+      </section>
+
+      <section class="panel" id="p-chart">
+        <div class="ph">
+          <span class="pt" id="ch-sym">BTC-USD</span>
+          <span id="ch-last" class="big">--</span>
+          <span id="ch-chg">--</span>
+          <span id="ch-hl" class="dim"></span>
+          <span class="ph-right">
+            <span id="ch-src" class="dim"></span>
+            <span id="ivs"></span>
+          </span>
+        </div>
+        <div id="chart-wrap">
+          <div id="chart"></div>
+          <div id="legend"></div>
+          <div id="chart-msg" class="hidden"></div>
+        </div>
+      </section>
+
+      <section class="panel" id="p-book">
+        <div class="ph">
+          <span class="pt">ORDER BOOK</span>
+          <span class="ph-right" id="book-ex">
+            <button class="btn on" data-ex="coinbase">CB</button><button class="btn" data-ex="kraken">KR</button>
+          </span>
+        </div>
+        <div class="book-head"><span>PRICE</span><span class="r">SIZE</span><span class="r">TOTAL</span></div>
+        <div id="book"></div>
+      </section>
+
+      <section class="panel" id="p-tas">
+        <div class="ph">
+          <span class="pt">TIME &amp; SALES</span>
+          <span id="tas-sym" class="dim"></span>
+          <span class="ph-right dim" id="tas-rate"></span>
+        </div>
+        <div class="tas-head">
+          <span>TIME (UTC)</span><span class="r">PRICE</span><span class="r">SIZE</span><span class="r">VALUE $</span><span>SIDE</span><span>EXCH</span>
+        </div>
+        <div id="tas"></div>
+      </section>
+    </main>
+
+    <footer id="foot">
+      <span><b>/</b> command</span><span><b>↑↓</b> watchlist</span><span><b>1-7</b> interval</span>
+      <span><b>CB / KR</b> book exchange</span><span><b>HELP</b> all commands</span>
+      <span class="ph-right dim" id="foot-info">free public data · Coinbase + Kraken</span>
+    </footer>
+
+    <div id="help" class="hidden">
+      <div class="help-box">
+        <div class="pt">COMMANDS</div>
+        <table>
+          <tr><td>BTC</td><td>show BTC-USD (chart, book, trades)</td></tr>
+          <tr><td>BTC GP</td><td>BTC chart (GP = graph price)</td></tr>
+          <tr><td>ETH BOOK</td><td>ETH and highlight the order book</td></tr>
+          <tr><td>SOL TAS</td><td>SOL and highlight time &amp; sales</td></tr>
+          <tr><td>5M · 1H · 1D …</td><td>chart interval (1S 1M 5M 15M 1H 4H 1D)</td></tr>
+          <tr><td>BTC GP 4H</td><td>combine symbol, function, interval</td></tr>
+          <tr><td>ADD PEPE</td><td>add to watchlist (saved)</td></tr>
+          <tr><td>DEL PEPE</td><td>remove from watchlist</td></tr>
+          <tr><td>CB · KR</td><td>order book from Coinbase / Kraken</td></tr>
+          <tr><td>HELP</td><td>this screen (Esc closes)</td></tr>
+        </table>
+        <div class="pt" style="margin-top:10px">KEYS</div>
+        <table>
+          <tr><td>/ or Ctrl+K</td><td>focus command bar (or just start typing)</td></tr>
+          <tr><td>↑ ↓</td><td>move through watchlist</td></tr>
+          <tr><td>1 … 7</td><td>1S 1M 5M 15M 1H 4H 1D</td></tr>
+          <tr><td>Tab</td><td>accept suggestion in command bar</td></tr>
+          <tr><td>Esc</td><td>leave command bar / close help</td></tr>
+        </table>
+      </div>
+    </div>
+  </body>
+</html>
