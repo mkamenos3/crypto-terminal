@@ -7,7 +7,7 @@
 //!  - book    the focused symbol only, depth 10
 //! Kraken spells pairs "BTC/USD"; we convert to/from canonical "BTC-USD".
 
-use super::{minus, send_json, Ws, STALE_AFTER};
+use super::{connect, minus, send_json, ticker_set, Ws, STALE_AFTER};
 use crate::hub::{Hub, BOOK_LEVELS};
 use crate::types::*;
 use futures_util::StreamExt;
@@ -39,12 +39,10 @@ async fn sub(ws: &mut Ws, method: &str, channel: &str, symbols: &[String]) -> Re
 }
 
 pub async fn session(hub: Arc<Hub>, mut subs: watch::Receiver<Subs>) -> Result<(), String> {
-    let (mut ws, _) = tokio_tungstenite::connect_async(URL)
-        .await
-        .map_err(|e| format!("connect: {e}"))?;
+    let mut ws = connect(URL).await?;
 
     let mut cur = subs.borrow_and_update().clone();
-    sub(&mut ws, "subscribe", "ticker", &cur.watchlist).await?;
+    sub(&mut ws, "subscribe", "ticker", &ticker_set(&cur)).await?;
     let focus = vec![cur.focus.clone()];
     sub(&mut ws, "subscribe", "trade", &focus).await?;
     sub(&mut ws, "subscribe", "book", &focus).await?;
@@ -71,9 +69,13 @@ pub async fn session(hub: Arc<Hub>, mut subs: watch::Receiver<Subs>) -> Result<(
             }
             changed = subs.changed() => {
                 if changed.is_err() { return Ok(()); }
+                // Debounce rapid switching: only the latest choice is sent.
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
                 let new = subs.borrow_and_update().clone();
-                let gone = minus(&cur.watchlist, &new.watchlist);
-                let added = minus(&new.watchlist, &cur.watchlist);
+                if new == cur { continue; }
+                let (old_t, new_t) = (ticker_set(&cur), ticker_set(&new));
+                let gone = minus(&old_t, &new_t);
+                let added = minus(&new_t, &old_t);
                 sub(&mut ws, "unsubscribe", "ticker", &gone).await?;
                 sub(&mut ws, "subscribe", "ticker", &added).await?;
                 if new.focus != cur.focus {
@@ -96,6 +98,7 @@ fn levels(v: &Value) -> Vec<(f64, f64)> {
         .into_iter()
         .flatten()
         .map(|l| (num(&l["price"]), num(&l["qty"])))
+        .filter(|(p, _)| *p > 0.0)
         .collect()
 }
 

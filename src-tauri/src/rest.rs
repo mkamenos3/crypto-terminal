@@ -147,6 +147,9 @@ pub async fn kraken_candles(symbol: &str, iv: &str) -> Result<Vec<Candle>, Strin
         .iter()
         .filter_map(|r| {
             let r = r.as_array()?;
+            if r.len() < 7 {
+                return None; // malformed row: skip it rather than crash
+            }
             Some(Candle {
                 t: num(&r[0]) as i64,
                 o: num(&r[1]),

@@ -7,17 +7,20 @@
 //!  - market_trades  the focused symbol only
 //!  - level2         the focused symbol only (arrives as channel "l2_data")
 
-use super::{minus, send_json, Ws, STALE_AFTER};
+use super::{connect, send_json, ticker_set, Ws, STALE_AFTER};
 use crate::hub::Hub;
 use crate::types::*;
 use futures_util::StreamExt;
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::Message;
 
 const URL: &str = "wss://advanced-trade-ws.coinbase.com";
 const EX: Exchange = Exchange::Coinbase;
+const GAP_QUIET: Duration = Duration::from_secs(3);
 
 async fn sub(ws: &mut Ws, kind: &str, channel: &str, products: &[String]) -> Result<(), String> {
     if products.is_empty() {
@@ -30,21 +33,68 @@ async fn sub(ws: &mut Ws, kind: &str, channel: &str, products: &[String]) -> Res
     .await
 }
 
+/// Subscriptions per channel, in the shape Coinbase confirms them.
+type SubMap = BTreeMap<String, BTreeSet<String>>;
+
+fn desired(s: &Subs) -> SubMap {
+    let mut m = SubMap::new();
+    m.insert("heartbeats".into(), ["heartbeats".to_string()].into());
+    m.insert("ticker".into(), ticker_set(s).into_iter().collect());
+    m.insert("market_trades".into(), [s.focus.clone()].into());
+    m.insert("level2".into(), [s.focus.clone()].into());
+    m
+}
+
+/// Coinbase rate-limits subscribe messages ("rate limit exceeded") and drops
+/// the ones over the limit, so messages are spaced out.
+const SEND_GAP: Duration = Duration::from_millis(150);
+
+/// Send whatever (un)subscribes turn `actual` into `want`. Unsubscribes first.
+async fn reconcile(ws: &mut Ws, want: &SubMap, actual: &SubMap) -> Result<(), String> {
+    let empty = BTreeSet::new();
+    let mut msgs: Vec<(&str, &str, Vec<String>)> = Vec::new();
+    for (ch, have) in actual {
+        let w = want.get(ch).unwrap_or(&empty);
+        let extra: Vec<String> = have.difference(w).cloned().collect();
+        if !extra.is_empty() && ch != "heartbeats" {
+            msgs.push(("unsubscribe", ch.as_str(), extra));
+        }
+    }
+    for (ch, w) in want {
+        let have = actual.get(ch).unwrap_or(&empty);
+        let missing: Vec<String> = w.difference(have).cloned().collect();
+        if !missing.is_empty() {
+            msgs.push(("subscribe", ch.as_str(), missing));
+        }
+    }
+    for (kind, ch, ids) in msgs {
+        if ch == "heartbeats" {
+            send_json(ws, json!({ "type": kind, "channel": "heartbeats" })).await?;
+        } else {
+            sub(ws, kind, ch, &ids).await?;
+        }
+        tokio::time::sleep(SEND_GAP).await;
+    }
+    Ok(())
+}
+
 pub async fn session(hub: Arc<Hub>, mut subs: watch::Receiver<Subs>) -> Result<(), String> {
-    let (mut ws, _) = tokio_tungstenite::connect_async(URL)
-        .await
-        .map_err(|e| format!("connect: {e}"))?;
+    let mut ws = connect(URL).await?;
 
     let mut cur = subs.borrow_and_update().clone();
-    send_json(&mut ws, json!({ "type": "subscribe", "channel": "heartbeats" })).await?;
-    sub(&mut ws, "subscribe", "ticker", &cur.watchlist).await?;
-    let focus = vec![cur.focus.clone()];
-    sub(&mut ws, "subscribe", "market_trades", &focus).await?;
-    sub(&mut ws, "subscribe", "level2", &focus).await?;
+    // What Coinbase has confirmed (its "subscriptions" message). We compare it
+    // with what we want every couple of seconds and repair any difference, so
+    // a dropped or rate-limited message heals itself.
+    let mut actual = SubMap::new();
+    reconcile(&mut ws, &desired(&cur), &actual).await?;
+    let mut last_sent = Instant::now();
     hub.set_connected(EX, true);
     log::info!("coinbase connected");
 
+    let mut check = tokio::time::interval(Duration::from_secs(2));
+    check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last_seq: Option<i64> = None;
+    let mut quiet_until = Instant::now() + GAP_QUIET;
     loop {
         tokio::select! {
             msg = tokio::time::timeout(STALE_AFTER, ws.next()) => {
@@ -67,13 +117,47 @@ pub async fn session(hub: Arc<Hub>, mut subs: watch::Receiver<Subs>) -> Result<(
                 if text.len() > 200_000 {
                     log::debug!("coinbase big msg {} KB, parse {:?}", text.len() / 1024, t_recv.elapsed());
                 }
+                if v["type"].as_str() == Some("error") {
+                    log::warn!("coinbase error: {}", v["message"].as_str().unwrap_or("?"));
+                    continue;
+                }
+                if v["channel"].as_str() == Some("subscriptions") {
+                    if let Some(m) = v["events"][0]["subscriptions"].as_object() {
+                        actual = m
+                            .iter()
+                            .map(|(k, ids)| {
+                                let set = ids
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .filter_map(|x| x.as_str().map(String::from))
+                                    .collect();
+                                (k.clone(), set)
+                            })
+                            .collect();
+                    }
+                }
                 // sequence_num counts every message on this connection. A gap
-                // means we missed something (possibly a book update), so start
-                // over with a fresh snapshot.
+                // means we may have missed a book update, so ask for a fresh
+                // order-book snapshot (no need to drop the whole connection).
                 if let Some(seq) = v["sequence_num"].as_i64() {
                     if let Some(prev) = last_seq {
-                        if seq != prev + 1 {
-                            return Err(format!("sequence gap {prev} -> {seq}"));
+                        // Unsubscribing can itself leave gaps, so ignore gaps
+                        // shortly after any subscription change.
+                        if seq > prev + 1
+                            && v["channel"].as_str() == Some("l2_data")
+                            && Instant::now() > quiet_until
+                        {
+                            quiet_until = Instant::now() + GAP_QUIET;
+                            log::warn!("coinbase sequence gap {prev} -> {seq}; refreshing book");
+                            let f = vec![cur.focus.clone()];
+                            sub(&mut ws, "unsubscribe", "level2", &f).await?;
+                            tokio::time::sleep(SEND_GAP).await;
+                            hub.clear_book(EX);
+                            sub(&mut ws, "subscribe", "level2", &f).await?;
+                            last_sent = Instant::now();
+                            last_seq = Some(seq);
+                            continue;
                         }
                     }
                     last_seq = Some(seq);
@@ -82,22 +166,28 @@ pub async fn session(hub: Arc<Hub>, mut subs: watch::Receiver<Subs>) -> Result<(
             }
             changed = subs.changed() => {
                 if changed.is_err() { return Ok(()); }
+                // Debounce: when someone flicks through coins quickly, only
+                // the last one matters. Wait briefly and take the latest.
+                tokio::time::sleep(Duration::from_millis(250)).await;
                 let new = subs.borrow_and_update().clone();
-                let gone = minus(&cur.watchlist, &new.watchlist);
-                let added = minus(&new.watchlist, &cur.watchlist);
-                sub(&mut ws, "unsubscribe", "ticker", &gone).await?;
-                sub(&mut ws, "subscribe", "ticker", &added).await?;
                 if new.focus != cur.focus {
-                    let old = vec![cur.focus.clone()];
-                    let nf = vec![new.focus.clone()];
-                    sub(&mut ws, "unsubscribe", "market_trades", &old).await?;
-                    sub(&mut ws, "unsubscribe", "level2", &old).await?;
                     hub.clear_book(EX);
-                    sub(&mut ws, "subscribe", "market_trades", &nf).await?;
-                    sub(&mut ws, "subscribe", "level2", &nf).await?;
                     log::debug!("coinbase focus -> {}", new.focus);
                 }
                 cur = new;
+                quiet_until = Instant::now() + GAP_QUIET;
+                reconcile(&mut ws, &desired(&cur), &actual).await?;
+                last_sent = Instant::now();
+            }
+            _ = check.tick() => {
+                // Give Coinbase time to confirm before judging.
+                let want = desired(&cur);
+                if last_sent.elapsed() > Duration::from_secs(2) && actual != want {
+                    log::info!("coinbase subscriptions out of sync; repairing");
+                    quiet_until = Instant::now() + GAP_QUIET;
+                    reconcile(&mut ws, &want, &actual).await?;
+                    last_sent = Instant::now();
+                }
             }
         }
     }
@@ -175,6 +265,9 @@ fn handle(hub: &Hub, v: &Value, focus: &str) {
                 let mut asks = Vec::new();
                 for u in e["updates"].as_array().into_iter().flatten() {
                     let lvl = (num(&u["price_level"]), num(&u["new_quantity"]));
+                    if lvl.0 <= 0.0 {
+                        continue;
+                    }
                     if u["side"].as_str() == Some("bid") {
                         bids.push(lvl);
                     } else {

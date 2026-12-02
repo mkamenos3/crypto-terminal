@@ -40,7 +40,7 @@ fn get_watchlist(app: State<'_, App>) -> Vec<String> {
     app.subs.borrow().watchlist.clone()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_watchlist(app: State<'_, App>, list: Vec<String>) -> Result<Vec<String>, String> {
     let mut clean: Vec<String> = Vec::new();
     for s in list {
@@ -62,7 +62,7 @@ fn get_focus(app: State<'_, App>) -> String {
     app.subs.borrow().focus.clone()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_focus(app: State<'_, App>, symbol: String) -> Result<(), String> {
     let s = symbol.trim().to_uppercase();
     if !valid_symbol(&s) {
@@ -85,12 +85,12 @@ fn snapshot(app: State<'_, App>) -> Batch {
     app.hub.snapshot()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_setting(app: State<'_, App>, key: String) -> Option<String> {
     app.store.get(&format!("ui.{key}"))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_setting(app: State<'_, App>, key: String, value: String) {
     app.store.set(&format!("ui.{key}"), &value);
 }
@@ -102,7 +102,7 @@ struct CandleReply {
 }
 
 /// Instant: whatever is cached in SQLite (may be empty on first run).
-#[tauri::command]
+#[tauri::command(async)]
 fn cached_candles(app: State<'_, App>, symbol: String, interval: String) -> CandleReply {
     let cb = app.store.candles(Exchange::Coinbase, &symbol, &interval);
     if !cb.is_empty() {

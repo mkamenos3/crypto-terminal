@@ -37,7 +37,6 @@ env_logger = "0.11.12"
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
 strip = true
 
 # Optimise libraries even in dev builds: parsing Coinbase's ~4 MB order-book

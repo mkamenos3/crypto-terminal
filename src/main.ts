@@ -257,11 +257,27 @@ function updateHeader() {
 
 // ---------- chart loading ----------
 let loadToken = 0;
+/** Symbol the chart currently holds; null while switching, so trades for the
+ *  new symbol never land on the old symbol's candles. */
+let chartSymbol: string | null = null;
+/** Recent trades of the focused symbol, replayed after (re)loading history so
+ *  trades that arrived during the REST fetch aren't lost. */
+let recentTrades: Trade[] = [];
+
+function replayTrades() {
+  const from = chart.lastTime * 1000;
+  for (const t of recentTrades) {
+    if (t.ex === chartSource && t.ts >= from) chart.addTrade(t.price, t.size, t.ts);
+  }
+}
+
 async function loadChart() {
   const token = ++loadToken;
+  const sym = focus;
   const ivSecs = IVS.find(([k]) => k === interval)![1];
   const msg = $("chart-msg");
-  const cached = await invoke<CandleReply>("cached_candles", { symbol: focus, interval });
+  chartSymbol = null;
+  const cached = await invoke<CandleReply>("cached_candles", { symbol: sym, interval });
   if (token !== loadToken) return;
   if (cached.candles.length) {
     chartSource = cached.source;
@@ -270,15 +286,17 @@ async function loadChart() {
     msg.classList.add("hidden");
   } else {
     chart.setData([], ivSecs);
-    msg.textContent = `loading ${focus} ${interval.toUpperCase()} history…`;
+    msg.textContent = `loading ${sym} ${interval.toUpperCase()} history…`;
     msg.classList.remove("hidden");
   }
   try {
-    const fresh = await invoke<CandleReply>("fetch_candles", { symbol: focus, interval });
+    const fresh = await invoke<CandleReply>("fetch_candles", { symbol: sym, interval });
     if (token !== loadToken) return;
     const hadData = chart.length > 0;
     chartSource = fresh.source;
     chart.setData(fresh.candles, ivSecs);
+    if (fresh.candles.length) replayTrades();
+    chartSymbol = sym;
     if (!hadData) chart.fitRecent();
     msg.classList.add("hidden");
     if (!fresh.candles.length) {
@@ -288,6 +306,7 @@ async function loadChart() {
     $("ch-src").textContent = `src ${EX_SHORT[chartSource]}`;
   } catch (e) {
     if (token !== loadToken) return;
+    chartSymbol = sym; // keep going with cached data + live trades
     if (!chart.length) { msg.textContent = `history unavailable: ${e}`; msg.classList.remove("hidden"); }
   }
 }
@@ -317,6 +336,7 @@ async function setFocus(sym: string) {
   books.coinbase = null; books.kraken = null;
   renderBook();
   $("tas").innerHTML = "";
+  recentTrades = [];
   $("tas-sym").textContent = focus;
   markSelected();
   updateHeader();
@@ -462,8 +482,12 @@ function applyBatch(b: Batch) {
   if (b.trades.length) {
     let any = false;
     for (const t of b.trades) {
-      if (t.symbol === focus && t.ex === chartSource) { chart.addTrade(t.price, t.size, t.ts); any = true; }
+      if (t.symbol !== focus) continue;
+      recentTrades.push(t);
+      if (chartSymbol === focus && t.ex === chartSource) { chart.addTrade(t.price, t.size, t.ts); any = true; }
     }
+    if (recentTrades.length > 3000) recentTrades = recentTrades.slice(-2000);
+    if (any && chart.length) $("chart-msg").classList.add("hidden");
     if (any) chart.refreshLegend();
     addTrades(b.trades);
   }
@@ -501,7 +525,7 @@ function updateSuggestions() {
     return;
   }
   sugIdx = 0;
-  sugBox.innerHTML = suggestions.map((s, i) => `<div class="${i === 0 ? "sel" : ""}">${s}</div>`).join("");
+  sugBox.replaceChildren(...suggestions.map((s, i) => { const d = document.createElement("div"); d.textContent = s; if (i === 0) d.className = "sel"; return d; }));
   sugBox.classList.remove("hidden");
 }
 
@@ -512,6 +536,13 @@ function acceptSuggestion() {
   cmd.value = parts.join(" ") + " ";
   sugBox.classList.add("hidden");
   suggestions = [];
+}
+
+/** Commands run strictly one after another, so a slow one (e.g. the first
+ *  product-list lookup) can never finish after a later command. */
+let cmdQueue: Promise<void> = Promise.resolve();
+function enqueueCommand(raw: string) {
+  cmdQueue = cmdQueue.then(() => runCommand(raw)).catch((e) => cmdMsg(String(e), true));
 }
 
 async function runCommand(raw: string) {
@@ -559,7 +590,7 @@ cmd.addEventListener("keydown", (e) => {
     cmd.value = "";
     sugBox.classList.add("hidden");
     suggestions = [];
-    runCommand(v);
+    enqueueCommand(v);
   } else if (e.key === "Tab") {
     e.preventDefault();
     acceptSuggestion();
@@ -657,6 +688,6 @@ async function boot() {
   await listen<Batch>("md", (e) => applyBatch(e.payload));
   updateHeader();
   loadChart();
-  loadSparklines();
+  loadSparklines().then(() => ensureProducts()); // product list for validation + suggestions
 }
 boot();

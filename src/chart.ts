@@ -66,6 +66,8 @@ export class PriceChart {
   }
 
   get length() { return this.data.length; }
+  /** Start time (unix s) of the newest candle, or 0 when empty. */
+  get lastTime() { return this.data.length ? this.data[this.data.length - 1].t : 0; }
 
   /** Replace all data (new symbol / interval / fresh history). */
   setData(cs: Candle[], ivSecs: number) {
@@ -106,8 +108,12 @@ export class PriceChart {
 
   /** Apply one live trade to the newest candle (or start a new one). */
   addTrade(price: number, size: number, tsMs: number) {
-    if (!this.data.length) return;
     const t = Math.floor(tsMs / 1000 / this.ivSecs) * this.ivSecs;
+    if (!this.data.length) {
+      // No history (e.g. 1S chart): the first trade starts the first candle.
+      this.setData([{ t, o: price, h: price, l: price, c: price, v: size }], this.ivSecs);
+      return;
+    }
     const lastIdx = this.data.length - 1;
     const last = this.data[lastIdx];
     if (t < last.t) return; // older than what we have

@@ -9,9 +9,10 @@ use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
 
-/// Max trades kept per UI batch (anything older in a burst is dropped from
-/// the tape; the chart already has them baked into candles on the UI side).
-const MAX_TRADES_PER_BATCH: usize = 400;
+/// Safety cap on trades held for one 100 ms UI batch. Only the focused symbol
+/// streams trades, so real bursts stay far below this; it only protects memory
+/// if the UI stops draining.
+const MAX_TRADES_PER_BATCH: usize = 5000;
 pub const BOOK_LEVELS: usize = 10;
 
 /// Price key that sorts correctly for positive f64 values.
@@ -184,11 +185,17 @@ impl Hub {
 
     pub fn book(&self, u: BookUpdate) {
         let mut s = self.s.lock();
+        // An update is only meaningful on top of a snapshot for the same
+        // symbol; otherwise we'd show a partial, wrong book.
+        let has_base = matches!(s.books.get(&u.ex), Some((sym, _)) if *sym == u.symbol);
+        if !u.snapshot && !has_base {
+            return;
+        }
         let entry = s
             .books
             .entry(u.ex)
             .or_insert_with(|| (u.symbol.clone(), Book::default()));
-        if u.snapshot || entry.0 != u.symbol {
+        if u.snapshot {
             *entry = (u.symbol.clone(), Book::default());
         }
         let book = &mut entry.1;
