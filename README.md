@@ -4,6 +4,10 @@ A Bloomberg-style crypto terminal for Windows. Live prices to the millisecond fr
 **free public exchange data** (Coinbase + Kraken WebSockets). No API keys, no paid
 services, no cloud server. It costs $0 to run.
 
+### ⬇ [Download for Windows (v0.1.0, 3.5 MB installer)](https://github.com/mkamenos3/crypto-terminal/releases/latest)
+Double-click the installer and follow the wizard. Windows may say "Windows protected your PC"
+because the app isn't code-signed; click **More info → Run anyway**.
+
 ![layout](docs/screenshot.png)
 
 **Stack:** Rust (tokio, tokio-tungstenite, rusqlite) · Tauri 2 · TypeScript + Vite · TradingView lightweight-charts
