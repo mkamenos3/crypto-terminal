@@ -62,7 +62,8 @@ You can also click **EDIT** on the watchlist to add or remove coins.
 ## Running it
 
 ### Option A: the installer (normal use)
-Double-click `Crypto Terminal_0.1.0_x64-setup.exe` (in `src-tauri\target\release\bundle\nsis\`).
+Download `CryptoTerminal_0.1.0_x64-setup.exe` from [Releases](https://github.com/mkamenos3/crypto-terminal/releases/latest)
+and double-click it. (If you built it yourself, it's in `src-tauri\target\release\bundle\nsis\`.)
 It installs like any Windows app and adds a Start-menu shortcut.
 
 ### Option B: dev mode (when changing the code)
