@@ -59,10 +59,14 @@ pub async fn session(hub: Arc<Hub>, mut subs: watch::Receiver<Subs>) -> Result<(
                     Message::Close(_) => return Err("close frame".into()),
                     _ => continue,
                 };
+                let t_recv = std::time::Instant::now();
                 let v: Value = match serde_json::from_str(text.as_str()) {
                     Ok(v) => v,
                     Err(_) => continue,
                 };
+                if text.len() > 200_000 {
+                    log::debug!("coinbase big msg {} KB, parse {:?}", text.len() / 1024, t_recv.elapsed());
+                }
                 // sequence_num counts every message on this connection. A gap
                 // means we missed something (possibly a book update), so start
                 // over with a fresh snapshot.
@@ -91,6 +95,7 @@ pub async fn session(hub: Arc<Hub>, mut subs: watch::Receiver<Subs>) -> Result<(
                     hub.clear_book(EX);
                     sub(&mut ws, "subscribe", "market_trades", &nf).await?;
                     sub(&mut ws, "subscribe", "level2", &nf).await?;
+                    log::debug!("coinbase focus -> {}", new.focus);
                 }
                 cur = new;
             }
@@ -176,10 +181,14 @@ fn handle(hub: &Hub, v: &Value, focus: &str) {
                         asks.push(lvl);
                     }
                 }
+                let snapshot = e["type"].as_str() == Some("snapshot");
+                if snapshot {
+                    log::debug!("coinbase book snapshot {focus}: {} levels", bids.len() + asks.len());
+                }
                 hub.book(BookUpdate {
                     ex: EX,
                     symbol: focus.to_string(),
-                    snapshot: e["type"].as_str() == Some("snapshot"),
+                    snapshot,
                     bids,
                     asks,
                     max_depth: None,

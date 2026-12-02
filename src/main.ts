@@ -353,7 +353,13 @@ function buildBook() {
 }
 
 function renderBook() {
-  const b = books[bookEx];
+  // If the chosen exchange's book isn't ready yet (Coinbase's full-depth BTC
+  // snapshot is ~4 MB and takes a few seconds), show the other one meanwhile.
+  const other: Ex = bookEx === "coinbase" ? "kraken" : "coinbase";
+  const ready = (ex: Ex) => !!books[ex] && books[ex]!.symbol === focus && books[ex]!.bids.length > 0;
+  const shown: Ex = ready(bookEx) || !ready(other) ? bookEx : other;
+  $("book-note").textContent = shown !== bookEx ? `${EX_SHORT[bookEx]} loading · showing ${EX_SHORT[shown]}` : "";
+  const b = books[shown];
   const ok = b && b.symbol === focus;
   const asks = ok ? b!.asks.slice(0, BOOK_LEVELS) : [];
   const bids = ok ? b!.bids.slice(0, BOOK_LEVELS) : [];
@@ -465,7 +471,7 @@ function applyBatch(b: Batch) {
   let bookChanged = false;
   for (const bk of b.books) {
     books[bk.ex] = bk.symbol ? bk : null;
-    if (bk.ex === bookEx) bookChanged = true;
+    bookChanged = true;
   }
   if (bookChanged) renderBook();
 

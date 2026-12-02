@@ -39,3 +39,8 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Optimise libraries even in dev builds: parsing Coinbase's ~4 MB order-book
+# snapshot with unoptimised serde_json takes seconds instead of milliseconds.
+[profile.dev.package."*"]
+opt-level = 2
