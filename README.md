@@ -6,6 +6,25 @@ services, no cloud server. It costs $0 to run.
 
 ![layout](docs/screenshot.png)
 
+**Stack:** Rust (tokio, tokio-tungstenite, rusqlite) · Tauri 2 · TypeScript + Vite · TradingView lightweight-charts
+
+## What this project demonstrates
+- **Real-time systems in async Rust:** one long-lived WebSocket task per exchange, with automatic reconnect,
+  exponential backoff, connect timeouts and stale-connection detection.
+- **Normalising multiple data sources:** Coinbase and Kraken use different message formats, symbol names and
+  trade-side conventions; both are converted into one common Tick / Trade / BookUpdate model.
+- **Handling real-world API limits:** Coinbase silently drops subscription bursts ("rate limit exceeded"), so the
+  client debounces changes, paces outgoing messages, and every 2 s reconciles its subscriptions against the
+  server-confirmed list, repairing any drift.
+- **UI performance under load:** order-book and trade updates are merged in memory and pushed to the UI in
+  10 Hz batches containing only what changed, so thousands of trades per second never stutter the screen.
+- **Order-book maintenance:** snapshot + incremental updates, depth trimming, ignoring stale updates after a
+  symbol switch, and falling back to a second venue while a 4 MB snapshot (38k price levels) loads.
+- **Time accuracy:** NTP-style clock-offset measurement against the exchange's millisecond clock, so latency
+  readings and the UTC clock stay correct even when the PC clock drifts.
+- **Local persistence + packaging:** SQLite candle cache for instant chart loads, REST backfill with
+  fallback, and a 3.5 MB native Windows installer.
+
 ## What's on screen
 
 | Area | What it shows |
