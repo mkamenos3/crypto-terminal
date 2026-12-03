@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Installed app (never commit binaries)
+Crypto Terminal/
+*.exe

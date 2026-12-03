@@ -1,12 +1,21 @@
 # Crypto Terminal
 
-A Bloomberg-style crypto terminal for Windows. Live prices to the millisecond from
+A Bloomberg-style crypto terminal for Windows, macOS and Linux. Live prices to the millisecond from
 **free public exchange data** (Coinbase + Kraken WebSockets). No API keys, no paid
 services, no cloud server. It costs $0 to run.
 
-### ⬇ [Download for Windows (v0.1.0, 3.5 MB installer)](https://github.com/mkamenos3/crypto-terminal/releases/latest)
-Double-click the installer and follow the wizard. Windows may say "Windows protected your PC"
-because the app isn't code-signed; click **More info → Run anyway**.
+### ⬇ [Download the latest release](https://github.com/mkamenos3/crypto-terminal/releases/latest)
+
+| System | File to download | Notes |
+|---|---|---|
+| **Windows** | `…_x64-setup.exe` (3.5 MB) | If Windows says "Windows protected your PC", click **More info → Run anyway**. |
+| **macOS** (Apple Silicon + Intel) | `…_universal.dmg` (8.7 MB) | See the first-launch step below. Needs macOS 11 or newer. |
+| **Linux** | `.AppImage`, `.deb` or `.rpm` | AppImage: `chmod +x` it and run. Debian/Ubuntu: `sudo apt install ./file.deb`. |
+
+**First launch on a Mac:** open the .dmg and drag Crypto Terminal into Applications. The app isn't
+notarised by Apple (that needs a paid developer account), so the first time you open it macOS blocks it.
+Go to **System Settings → Privacy & Security**, scroll down, click **Open Anyway** next to
+"Crypto Terminal", and confirm. After that it opens normally.
 
 ![layout](docs/screenshot.png)
 
@@ -27,7 +36,8 @@ because the app isn't code-signed; click **More info → Run anyway**.
 - **Time accuracy:** NTP-style clock-offset measurement against the exchange's millisecond clock, so latency
   readings and the UTC clock stay correct even when the PC clock drifts.
 - **Local persistence + packaging:** SQLite candle cache for instant chart loads, REST backfill with
-  fallback, and a 3.5 MB native Windows installer.
+  fallback, and native installers for Windows, macOS (universal) and Linux, built automatically by
+  GitHub Actions on every release.
 
 ## What's on screen
 
@@ -56,15 +66,15 @@ The delay is how long data takes to get from the exchange to your PC.
 | `CB` / `KR` | Order book from Coinbase / Kraken |
 | `HELP` | Show all commands |
 
-Keys: `↑` `↓` move through the watchlist · `1`–`7` set interval · `Tab` accepts a suggestion · `Esc` leaves the command bar.
+Keys: `Ctrl+K` (`Cmd+K` on Mac) or `/` jumps to the command bar · `↑` `↓` move through the watchlist · `1`–`7` set interval · `Tab` accepts a suggestion · `Esc` leaves the command bar.
 You can also click **EDIT** on the watchlist to add or remove coins.
 
 ## Running it
 
 ### Option A: the installer (normal use)
-Download `CryptoTerminal_0.1.0_x64-setup.exe` from [Releases](https://github.com/mkamenos3/crypto-terminal/releases/latest)
+Download the installer for your system (see the table above) from [Releases](https://github.com/mkamenos3/crypto-terminal/releases/latest)
 and double-click it. (If you built it yourself, it's in `src-tauri\target\release\bundle\nsis\`.)
-It installs like any Windows app and adds a Start-menu shortcut.
+On Windows it installs like any app and adds a Start-menu shortcut.
 
 ### Option B: dev mode (when changing the code)
 Open PowerShell in this folder and run:
@@ -81,14 +91,23 @@ Edits to files in `src\` show up instantly; edits to `src-tauri\src\` restart th
 npm run tauri build
 ```
 Takes 5-10 minutes. The output goes to `src-tauri\target\release\bundle\`:
-- `nsis\Crypto Terminal_0.1.0_x64-setup.exe` is the normal installer (recommended)
-- `msi\Crypto Terminal_0.1.0_x64_en-US.msi` is the same app as an MSI package
+- `nsis\Crypto Terminal_<version>_x64-setup.exe` is the normal installer (recommended)
+- `msi\Crypto Terminal_<version>_x64_en-US.msi` is the same app as an MSI package
 
 Windows SmartScreen may warn "unknown publisher" because the app isn't code-signed
 (signing costs money). Click **More info → Run anyway**.
 
+### Releases for all three systems (automatic)
+`.github/workflows/release.yml` builds Windows, macOS (one universal app for Apple Silicon and Intel)
+and Linux installers on GitHub's free build machines and attaches them to a **draft** release.
+To make a new release: bump the version in `package.json`, `src-tauri/tauri.conf.json` and
+`src-tauri/Cargo.toml`, push, then run the **release** workflow from the Actions tab (or push a tag
+like `v0.1.2`). Check the draft on the Releases page and click **Publish** when happy.
+
 ## Where your data lives
-`%APPDATA%\com.local.cryptoterminal\terminal.db` (SQLite). It holds your watchlist, settings and
+`terminal.db` (SQLite), in `%APPDATA%\com.local.cryptoterminal\` on Windows,
+`~/Library/Application Support/com.local.cryptoterminal/` on macOS and
+`~/.local/share/com.local.cryptoterminal/` on Linux. It holds your watchlist, settings and
 recent candle history so charts open instantly. Delete it to reset everything.
 
 ## How it works (short version)
