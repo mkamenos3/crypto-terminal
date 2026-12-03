@@ -1,0 +1,146 @@
+name: smoke-test
+
+# Downloads the installers from a release (drafts included), installs each one
+# the way a user would, launches the app, and checks it connects to both
+# exchanges and loads real chart data. Screenshots are kept as artifacts.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to test"
+        required: true
+        default: "v0.1.1"
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: ${{ inputs.tag }}
+  RUST_LOG: info
+  WAIT: "60"
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download .dmg
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*.dmg" --dir dl && ls -la dl
+      - name: Install from .dmg (like dragging to Applications)
+        run: |
+          hdiutil attach dl/*.dmg -nobrowse -mountpoint /Volumes/ct
+          ls -la /Volumes/ct
+          cp -R "/Volumes/ct/Crypto Terminal.app" /Applications/
+          hdiutil detach /Volumes/ct
+      - name: Inspect the app
+        run: |
+          APP="/Applications/Crypto Terminal.app"
+          lipo -archs "$APP/Contents/MacOS/crypto-terminal"
+          codesign --verify --deep --verbose=2 "$APP"
+          codesign -dv "$APP" 2>&1 | grep -E "Signature|Identifier|flags"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Contents/Info.plist"
+          spctl --assess --verbose "$APP" || echo "(expected: not notarised, users click Open Anyway once)"
+      - name: Launch and wait
+        run: |
+          "/Applications/Crypto Terminal.app/Contents/MacOS/crypto-terminal" > app.log 2>&1 &
+          echo $! > pid
+          sleep "$WAIT"
+          kill -0 "$(cat pid)" && echo "app still running after ${WAIT}s"
+          screencapture -x shot-macos.png || true
+          kill "$(cat pid)"; sleep 2
+      - name: Check
+        run: python3 .github/smoke/check.py app.log "$HOME/Library/Application Support/com.local.cryptoterminal/terminal.db"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: macos, path: "shot-*.png\napp.log" }
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download Linux packages
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*.deb" --pattern "*.AppImage" --pattern "*.rpm" --dir dl && ls -la dl
+      - name: Screen for the app (virtual display)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb imagemagick rpm
+          Xvfb :99 -screen 0 1600x1000x24 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+      - name: Install .deb (pulls in its dependencies)
+        run: |
+          sudo apt-get install -y ./dl/*.deb
+          dpkg -L crypto-terminal | head -20
+      - name: Launch .deb build and wait
+        run: |
+          crypto-terminal > deb.log 2>&1 &
+          echo $! > pid
+          sleep "$WAIT"
+          kill -0 "$(cat pid)" && echo "app still running after ${WAIT}s"
+          import -window root shot-linux-deb.png || true
+          kill "$(cat pid)"; sleep 2
+      - name: Check .deb build
+        run: python3 .github/smoke/check.py deb.log "$HOME/.local/share/com.local.cryptoterminal/terminal.db"
+      - name: Launch .AppImage and wait
+        run: |
+          rm -rf "$HOME/.local/share/com.local.cryptoterminal"
+          chmod +x dl/*.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 ./dl/*.AppImage > appimage.log 2>&1 &
+          echo $! > pid
+          sleep "$WAIT"
+          kill -0 "$(cat pid)" && echo "app still running after ${WAIT}s"
+          import -window root shot-linux-appimage.png || true
+          kill "$(cat pid)"; sleep 2
+      - name: Check .AppImage
+        run: python3 .github/smoke/check.py appimage.log "$HOME/.local/share/com.local.cryptoterminal/terminal.db"
+      - name: Inspect .rpm (same binary as .deb)
+        run: |
+          rpm -qip dl/*.rpm
+          rpm -qlp dl/*.rpm | head -20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: linux, path: "shot-*.png\n*.log" }
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download Windows installers
+        run: gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern "*.exe" --pattern "*.msi" --dir dl; Get-ChildItem dl
+      - name: Install and launch (.exe installer)
+        run: |
+          $exe = (Get-ChildItem dl\*-setup.exe).FullName
+          Start-Process $exe -ArgumentList "/S" -Wait
+          $app = Get-ChildItem "$env:LOCALAPPDATA\Crypto Terminal\crypto-terminal.exe"
+          "installed: $($app.FullName) v$($app.VersionInfo.ProductVersion)"
+          $p = Start-Process $app.FullName -PassThru -RedirectStandardError exe.log
+          Start-Sleep $env:WAIT
+          if ($p.HasExited) { throw "app exited early with code $($p.ExitCode)" } else { "app still running after $env:WAIT s" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("shot-windows-exe.png")
+          Stop-Process $p -Force; Start-Sleep 2
+      - name: Check .exe install
+        run: python .github/smoke/check.py exe.log "$env:APPDATA\com.local.cryptoterminal\terminal.db"
+      - name: Install and launch (.msi)
+        run: |
+          Remove-Item -Recurse -Force "$env:APPDATA\com.local.cryptoterminal"
+          $msi = (Get-ChildItem dl\*.msi).FullName
+          $r = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v msi-install.log" -Wait -PassThru
+          "msiexec exit: $($r.ExitCode)"; if ($r.ExitCode -ne 0) { throw "msi install failed" }
+          $app = Get-ChildItem "C:\Program Files\Crypto Terminal\crypto-terminal.exe"
+          $p = Start-Process $app.FullName -PassThru -RedirectStandardError msi.log
+          Start-Sleep $env:WAIT
+          if ($p.HasExited) { throw "app exited early with code $($p.ExitCode)" } else { "app still running after $env:WAIT s" }
+          Stop-Process $p -Force; Start-Sleep 2
+      - name: Check .msi install
+        run: python .github/smoke/check.py msi.log "$env:APPDATA\com.local.cryptoterminal\terminal.db"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows, path: "shot-*.png\n*.log" }
