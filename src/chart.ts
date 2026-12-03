@@ -39,7 +39,7 @@ export class PriceChart {
       layout: {
         background: { type: ColorType.Solid, color: "#050607" },
         textColor: "#7d848e",
-        fontFamily: "Cascadia Mono, Consolas, monospace",
+        fontFamily: "Cascadia Mono, Consolas, SF Mono, Menlo, DejaVu Sans Mono, monospace",
         fontSize: 11,
       },
       grid: { vertLines: { color: "#10141a" }, horzLines: { color: "#10141a" } },

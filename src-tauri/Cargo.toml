@@ -1,6 +1,6 @@
 [package]
 name = "crypto-terminal"
-version = "0.1.0"
+version = "0.1.1"
 description = "Bloomberg-style real-time crypto terminal"
 authors = ["Marcos"]
 edition = "2024"

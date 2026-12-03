@@ -11,7 +11,7 @@
   --red-bg: rgba(255, 75, 75, 0.16);
   --text: #d5d8dc;
   --dim: #6c737d;
-  --mono: "Cascadia Mono", Consolas, "JetBrains Mono", ui-monospace, monospace;
+  --mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", "JetBrains Mono", ui-monospace, monospace;
 }
 
 * { box-sizing: border-box; }

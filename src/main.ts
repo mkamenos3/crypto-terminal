@@ -617,7 +617,7 @@ document.addEventListener("keydown", (e) => {
   }
   const target = e.target as HTMLElement;
   if (target.tagName === "INPUT") return;
-  if (e.key === "/" || (e.ctrlKey && e.key.toLowerCase() === "k")) {
+  if (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) {
     e.preventDefault();
     cmd.focus();
   } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -626,7 +626,7 @@ document.addEventListener("keydown", (e) => {
     const n = watchlist.length;
     const next = i < 0 ? 0 : (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
     setFocus(watchlist[next]);
-  } else if (/^[1-7]$/.test(e.key) && !e.ctrlKey && !e.altKey) {
+  } else if (/^[1-7]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) {
     setInterval_(IVS[Number(e.key) - 1][0]);
   } else if (e.key === "Escape") {
     if (editing) toggleEdit();
