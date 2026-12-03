@@ -130,11 +130,16 @@ jobs:
         run: python .github/smoke/check.py exe.log "$env:APPDATA\com.local.cryptoterminal\terminal.db"
       - name: Install and launch (.msi)
         run: |
-          Remove-Item -Recurse -Force "$env:APPDATA\com.local.cryptoterminal"
+          # Remove the .exe install first so this is a clean .msi install
+          Start-Process "$env:LOCALAPPDATA\Crypto Terminal\uninstall.exe" -ArgumentList "/S" -Wait
+          Start-Sleep 3
+          Remove-Item -Recurse -Force "$env:APPDATA\com.local.cryptoterminal" -ErrorAction SilentlyContinue
           $msi = (Get-ChildItem dl\*.msi).FullName
           $r = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v msi-install.log" -Wait -PassThru
           "msiexec exit: $($r.ExitCode)"; if ($r.ExitCode -ne 0) { throw "msi install failed" }
-          $app = Get-ChildItem "C:\Program Files\Crypto Terminal\crypto-terminal.exe"
+          $app = Get-ChildItem "C:\Program Files\Crypto Terminal\crypto-terminal.exe", "$env:LOCALAPPDATA\Crypto Terminal\crypto-terminal.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $app) { throw "msi installed but crypto-terminal.exe not found" }
+          "installed by msi: $($app.FullName)"
           $p = Start-Process $app.FullName -PassThru -RedirectStandardError msi.log
           Start-Sleep $env:WAIT
           if ($p.HasExited) { throw "app exited early with code $($p.ExitCode)" } else { "app still running after $env:WAIT s" }

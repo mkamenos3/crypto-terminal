@@ -7,6 +7,11 @@ import { listen } from "@tauri-apps/api/event";
 import { PriceChart, type Candle } from "./chart";
 import { base, fmtBig, fmtPct, fmtPrice, fmtSize, fmtTimeMs, priceDecimals } from "./format";
 
+// Send UI errors to the Rust log (visible in release builds, which have no dev tools).
+const reportUiError = (msg: string) => { invoke("ui_error", { msg }).catch(() => {}); };
+window.addEventListener("error", (e) => reportUiError(`${e.message} at ${e.filename}:${e.lineno}:${e.colno} ${e.error?.stack ?? ""}`));
+window.addEventListener("unhandledrejection", (e) => reportUiError(`unhandled promise: ${e.reason?.stack ?? e.reason}`));
+
 // ---------- types mirrored from Rust ----------
 type Ex = "coinbase" | "kraken";
 interface Tick { ex: Ex; symbol: string; price: number; bid: number; ask: number; change_pct_24h: number; volume_24h: number; high_24h: number; low_24h: number; ts: number }

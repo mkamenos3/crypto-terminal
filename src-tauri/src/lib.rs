@@ -35,6 +35,13 @@ fn valid_symbol(s: &str) -> bool {
         && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
+/// Errors from the web UI, copied into the app log so they can be diagnosed
+/// on machines without developer tools (e.g. installed release builds).
+#[tauri::command]
+fn ui_error(msg: String) {
+    log::warn!("ui: {}", msg.chars().take(2000).collect::<String>());
+}
+
 #[tauri::command]
 fn get_watchlist(app: State<'_, App>) -> Vec<String> {
     app.subs.borrow().watchlist.clone()
@@ -237,6 +244,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            ui_error,
             get_watchlist,
             set_watchlist,
             get_focus,
