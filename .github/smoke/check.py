@@ -18,6 +18,7 @@ checks = {
     "coinbase feed connected": "coinbase connected" in log,
     "kraken feed connected": "kraken connected" in log,
     "no crash (panic) in log": "panicked" not in log,
+    "no errors from the screen (UI)": " ui: " not in log,
 }
 try:
     db = sqlite3.connect(db_path)
