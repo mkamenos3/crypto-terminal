@@ -12,7 +12,7 @@ on:
         default: "v0.1.1"
 
 permissions:
-  contents: read
+  contents: write  # needed to see draft releases; the test never writes
 
 env:
   GH_TOKEN: ${{ github.token }}
@@ -52,7 +52,7 @@ jobs:
           kill "$(cat pid)"; sleep 2
       - name: Check
         run: python3 .github/smoke/check.py app.log "$HOME/Library/Application Support/com.local.cryptoterminal/terminal.db"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with: { name: macos, path: "shot-*.png\napp.log" }
 
@@ -98,7 +98,7 @@ jobs:
         run: |
           rpm -qip dl/*.rpm
           rpm -qlp dl/*.rpm | head -20
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with: { name: linux, path: "shot-*.png\n*.log" }
 
@@ -141,6 +141,6 @@ jobs:
           Stop-Process $p -Force; Start-Sleep 2
       - name: Check .msi install
         run: python .github/smoke/check.py msi.log "$env:APPDATA\com.local.cryptoterminal\terminal.db"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with: { name: windows, path: "shot-*.png\n*.log" }
