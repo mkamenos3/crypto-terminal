@@ -36,6 +36,10 @@ export class PriceChart {
   constructor(el: HTMLElement, private legend: HTMLElement) {
     this.chart = createChart(el, {
       autoSize: true,
+      // Fixed locale, same as the rest of the UI. Without it the library uses the
+      // system language, and Linux systems set to "C"/"POSIX" make the browser's
+      // number formatter throw, leaving the chart blank.
+      localization: { locale: "en-US" },
       layout: {
         background: { type: ColorType.Solid, color: "#050607" },
         textColor: "#7d848e",
